@@ -1,0 +1,322 @@
+From a2118ccbdf058e19568857e0a697eb3b8106ba24 Mon Sep 17 00:00:00 2001
+From: Simon McVittie <smcv@collabora.com>
+Date: Thu, 19 Nov 2026 16:03:01 +0000
+Subject: [PATCH] tests: Test deeply nested files in apply_extra output
+
+Check that if we can't prevent a file in a deeply nested directory from
+being left setuid or setgid, then at least we leave one of its ancestors
+with 0700 permissions, so that unprivileged processes can't reach into
+the directory and use the setuid/setgid executable to escalate privileges.
+
+Helps: CVE-2026-133842
+Helps: https://github.com/flatpak/flatpak/security/advisories/GHSA-p4mw-6jfq-r82r
+Signed-off-by: Simon McVittie <smcv@collabora.com>
+[backport to 1.18.x: resolve minor conflict in tests/meson.build]
+[backport to 1.16.x: use tests/test-matrix/]
+
+Backport of commit a2118ccbdf058e19568857e0a697eb3b8106ba24.
+
+Downstream adaptations:
+* End tests/test-extra-data-defang.sh by emitting an explicit TAP plan
+  (echo "1..1") instead of calling done_testing, which is not available
+  in this version (it was added in 1.16.x by commit f032a2ac); the
+  script has exactly one ok or SKIP path, so a fixed plan of one test
+  is equivalent.
+* Build tests/apply-extra-deeply-nested-setuid.c as a test_extra_program
+  linked with -all-static in tests/Makefile.am.inc, and register
+  tests/test-extra-data-defang.sh in TEST_MATRIX_SOURCE regenerating
+  tests/Makefile-test-matrix.am.inc, instead of upstream Meson files.
+---
+ common/flatpak-dir.c                     |   2 +
+ tests/Makefile-test-matrix.am.inc        |   3 +
+ tests/Makefile.am.inc                    |   5 +
+ tests/apply-extra-deeply-nested-setuid.c |  75 +++++++++++++
+ tests/test-extra-data-defang.sh          | 135 +++++++++++++++++++++++
+ 5 files changed, 220 insertions(+)
+ create mode 100644 tests/apply-extra-deeply-nested-setuid.c
+ create mode 100644 tests/test-extra-data-defang.sh
+
+diff --git a/common/flatpak-dir.c b/common/flatpak-dir.c
+index 49fe6f4..513264c 100644
+--- a/common/flatpak-dir.c
++++ b/common/flatpak-dir.c
+@@ -8516,6 +8516,8 @@ flatpak_dir_deploy (FlatpakDir          *self,
+     return flatpak_fail_error (error, FLATPAK_ERROR_ALREADY_INSTALLED,
+                                _("%s commit %s already installed"), flatpak_decomposed_get_ref (ref), checksum);
+ 
++  /* If you change how this directory is named, also update
++   * tests/test-extra-data-defang.sh */
+   g_autofree char *template = g_strdup_printf (".%s-XXXXXX", checkout_basename);
+ 
+   if (!glnx_mkdtempat (deploy_base_dfd, template, 0755, &tmp_dir_handle, NULL))
+diff --git a/tests/Makefile-test-matrix.am.inc b/tests/Makefile-test-matrix.am.inc
+index f8dfb76..20a1eb6 100644
+--- a/tests/Makefile-test-matrix.am.inc
++++ b/tests/Makefile-test-matrix.am.inc
+@@ -30,6 +30,8 @@ TEST_MATRIX= \
+ 	tests/test-subset@system.wrap \
+ 	tests/test-extra-data@user.wrap \
+ 	tests/test-extra-data@system.wrap \
++	tests/test-extra-data-defang@user.wrap \
++	tests/test-extra-data-defang@system.wrap \
+ 	$(NULL)
+ TEST_MATRIX_DIST= \
+ 	tests/test-basic.sh \
+@@ -61,4 +63,5 @@ TEST_MATRIX_EXTRA_DIST= \
+ 	tests/test-summaries.sh \
+ 	tests/test-subset.sh \
+ 	tests/test-extra-data.sh \
++	tests/test-extra-data-defang.sh \
+ 	$(NULL)
+diff --git a/tests/Makefile.am.inc b/tests/Makefile.am.inc
+index 9bca8d6..60aa098 100644
+--- a/tests/Makefile.am.inc
++++ b/tests/Makefile.am.inc
+@@ -160,6 +160,9 @@ tests_list_unused_SOURCES = tests/list-unused.c
+ tests_apply_extra_static_LDFLAGS = -all-static
+ tests_apply_extra_static_SOURCES = tests/apply-extra-static.c
+ 
++tests_apply_extra_deeply_nested_setuid_LDFLAGS = -all-static
++tests_apply_extra_deeply_nested_setuid_SOURCES = tests/apply-extra-deeply-nested-setuid.c
++
+ tests/services/org.freedesktop.Flatpak.service: session-helper/org.freedesktop.Flatpak.service.in
+ 	mkdir -p tests/services
+ 	$(AM_V_GEN) $(SED) -e "s|\@libexecdir\@|$(abs_top_builddir)|" $< > $@
+@@ -291,6 +294,7 @@ TEST_MATRIX_SOURCE = \
+ 	tests/test-seccomp.sh \
+ 	tests/test-repair.sh \
+ 	tests/test-extra-data.sh{user+system} \
++	tests/test-extra-data-defang.sh{user+system} \
+ 	$(NULL)
+ 
+ update-test-matrix:
+@@ -326,6 +330,7 @@ test_programs = \
+ 	$(NULL)
+ 
+ test_extra_programs = \
++	tests/apply-extra-deeply-nested-setuid \
+ 	tests/apply-extra-static \
+ 	tests/hold-lock \
+ 	tests/httpcache \
+diff --git a/tests/apply-extra-deeply-nested-setuid.c b/tests/apply-extra-deeply-nested-setuid.c
+new file mode 100644
+index 0000000..4fc15e2
+--- /dev/null
++++ b/tests/apply-extra-deeply-nested-setuid.c
+@@ -0,0 +1,75 @@
++/*
++ * Copyright 2026 Collabora Ltd.
++ * SPDX-License-Identifier: LGPL-2.1-or-later
++ */
++
++#include <err.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++/* We want this to be more than the default RLIMIT_NOFILE, 1024. */
++size_t depth = 1234;
++
++int main(void)
++{
++  int dfd = -1;
++  int exe_fd = -1;
++
++  if (mkdir ("/app/extra", 0755) < 0 && errno != EEXIST)
++    err (1, "mkdir /app/extra");
++
++  dfd = open ("/app/extra", O_CLOEXEC | O_DIRECTORY | O_PATH | O_NOFOLLOW);
++
++  if (dfd < 0)
++    err (1, "open /app/extra");
++
++  exe_fd = openat (dfd, "exe", O_CLOEXEC | O_CREAT | O_EXCL | O_RDWR, 02744);
++
++  if (exe_fd < 0)
++    err (1, "openat /app/extra/exe");
++
++  if (fchmod (exe_fd, 06744) < 0)
++    err (1, "fchmod /app/extra/exe");
++
++  if (close (exe_fd) < 0)
++    err (1, "close /app/extra/exe");
++
++  exe_fd = -1;
++
++  for (size_t i = 1; i <= depth; i++)
++    {
++      int child_dfd = -1;
++
++      if (mkdirat (dfd, "d", 0755) < 0)
++        err (1, "mkdirat depth=%zu", i);
++
++      child_dfd = openat (dfd, "d", O_CLOEXEC | O_DIRECTORY | O_PATH | O_NOFOLLOW);
++
++      if (child_dfd < 0)
++        err (1, "openat depth=%zu", i);
++
++      close (dfd);
++      dfd = child_dfd;
++      child_dfd = -1;
++    }
++
++  exe_fd = openat (dfd, "exe", O_CLOEXEC | O_CREAT | O_EXCL | O_RDWR, 02744);
++
++  if (exe_fd < 0)
++    err (1, "openat /app/extra/d/.../d/exe");
++
++  if (fchmod (exe_fd, 06744) < 0)
++    err (1, "fchmod /app/extra/d/.../d/exe");
++
++  if (close (exe_fd) < 0)
++    err (1, "close /app/extra/d/.../d/exe");
++
++  exe_fd = -1;
++
++  close (dfd);
++  dfd = -1;
++
++  return 0;
++}
+diff --git a/tests/test-extra-data-defang.sh b/tests/test-extra-data-defang.sh
+new file mode 100644
+index 0000000..51efb33
+--- /dev/null
++++ b/tests/test-extra-data-defang.sh
+@@ -0,0 +1,135 @@
++#!/bin/bash
++#
++# Copyright (C) 2025 Red Hat, Inc
++# Copyright (C) 2026 Collabora Ltd.
++#
++# This library is free software; you can redistribute it and/or
++# modify it under the terms of the GNU Lesser General Public
++# License as published by the Free Software Foundation; either
++# version 2 of the License, or (at your option) any later version.
++#
++# This library is distributed in the hope that it will be useful,
++# but WITHOUT ANY WARRANTY; without even the implied warranty of
++# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++# Lesser General Public License for more details.
++#
++# You should have received a copy of the GNU Lesser General Public
++# License along with this library; if not, write to the
++# Free Software Foundation, Inc., 59 Temple Place - Suite 330,
++# Boston, MA 02111-1307, USA.
++
++set -euo pipefail
++
++# shellcheck source=tests/libtest.sh
++. "$(dirname "$0")/libtest.sh"
++
++skip_without_bwrap
++
++REPONAME="test"
++BRANCH="master"
++COLLECTION_ID="org.test.Collection.${REPONAME}"
++
++setup_repo ${REPONAME} ${COLLECTION_ID}
++
++# create the extra data
++EXTRA_DATA_FILE="extra-data-test"
++EXTRA_DATA_DIR="${TEST_DATA_DIR}/extra-data-server/"
++mkdir -p "${EXTRA_DATA_DIR}"
++echo "extra-data-test-content" > "${EXTRA_DATA_DIR}/${EXTRA_DATA_FILE}"
++
++# serve the extra data
++httpd web-server.py "${EXTRA_DATA_DIR}"
++EXTRA_DATA_URL="http://127.0.0.1:$(cat httpd-port)/${EXTRA_DATA_FILE}"
++
++# download to get the size and sha256 sum
++DOWNLOADED_EXTRA_DATA="${TEST_DATA_DIR}/downloaded-extra-data"
++curl "${EXTRA_DATA_URL}" -o "${DOWNLOADED_EXTRA_DATA}"
++EXTRA_DATA_SIZE=$(stat --printf="%s" "${DOWNLOADED_EXTRA_DATA}")
++EXTRA_DATA_SHA256=$(sha256sum "${DOWNLOADED_EXTRA_DATA}" | cut -f1 -d' ')
++
++flatpak_maybe_user() {
++    # shellcheck disable=SC2086
++    ${FLATPAK} ${U} "$@"
++}
++
++build_extra_data_noruntime_app() {
++    local repo="$1"
++    local branch="$2"
++
++    DIR="$(mktemp -d)"
++    ARCH="$(flatpak --default-arch)"
++
++    mkdir -p "${DIR}/files/bin"
++
++    cp "${G_TEST_BUILDDIR}/apply-extra-deeply-nested-setuid" "${DIR}/files/bin/apply_extra"
++    chmod +x "${DIR}/files/bin/apply_extra"
++
++    cat > "${DIR}/metadata" <<EOF
++[Application]
++name=org.test.ExtraDataNoRuntime
++runtime=org.test.Platform/${ARCH}/${branch}
++
++[Extra Data]
++NoRuntime=true
++uri=${EXTRA_DATA_URL}
++size=${EXTRA_DATA_SIZE}
++checksum=${EXTRA_DATA_SHA256}
++EOF
++
++    flatpak build-finish "${DIR}" >&2
++    # shellcheck disable=SC2086
++    flatpak build-export ${FL_GPGARGS} "${repo}" "${DIR}" "${branch}" >&2
++    rm -rf "${DIR}"
++}
++
++if test -f "${G_TEST_BUILDDIR}/apply-extra-deeply-nested-setuid"; then
++    build_extra_data_noruntime_app repos/test "${BRANCH}"
++    update_repo "${REPONAME}" "${COLLECTION_ID}"
++
++    if flatpak_maybe_user install --or-update -y "${REPONAME}-repo" org.test.ExtraDataNoRuntime "${BRANCH}" >&2; then
++        DEPLOY_DIR="$(flatpak_maybe_user info --show-location org.test.ExtraDataNoRuntime)"
++        ( find "${DEPLOY_DIR}/files/extra" -not -type d -ls || true ) | sed -e 's/^/# /' >&2
++
++        # There must not be any setuid or setgid files in the deploy dir
++        find "${DEPLOY_DIR}/files/extra" -type f -perm -4000 > setuid-files
++        assert_not_file_has_content setuid-files .
++        find "${DEPLOY_DIR}/files/extra" -type f -perm -2000 > setgid-files
++        assert_not_file_has_content setgid-files .
++
++        # `flatpak uninstall` won't necessarily be able to recover by
++        # deleting the directory that was so deeply nested, because the
++        # directory is also so deeply nested that we run out of fd limit
++        # while removing it
++        rm -fr "${DEPLOY_DIR}/files/extra"
++
++        flatpak_maybe_user uninstall -y org.test.ExtraDataNoRuntime >&2
++
++        ok "extra-data app with deeply nested setuid binary was disarmed"
++    else
++        app_dir="${FL_DIR}/app/org.test.ExtraDataNoRuntime"
++        find "${app_dir}" -not -type d -ls | sed -e 's/^/# /' >&2
++
++        # This filename pattern needs to be kept in sync with the
++        # choice of deploy directory mkdtempat template in
++        # flatpak_dir_deploy()
++        for d in "${app_dir}/${ARCH}/${BRANCH}"/.*-*/files/extra; do
++            assert_file_has_mode "$d" 700
++
++            # All files for which it was feasible had their permissions reset
++            if [ -e "$d/exe" ]; then
++                assert_file_has_mode "$d/exe" 755
++            fi
++            if [ -e "$d/extra-data-test" ]; then
++                assert_file_has_mode "$d/extra-data-test" 644
++            fi
++        done
++
++        rm -fr "${app_dir}"
++
++        ok "extra-data app with deeply nested setuid binary refused to install"
++    fi
++else
++    ok "# SKIP install+run extra data app with NoRuntime apply-extra-deeply-nested-setuid not found"
++fi
++
++echo "1..1"

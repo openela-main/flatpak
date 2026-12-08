@@ -1,0 +1,87 @@
+From 9e76e28322f2404536d3a969c1afa6dbe9e5e59c Mon Sep 17 00:00:00 2001
+From: Simon McVittie <smcv@collabora.com>
+Date: Wed, 18 Nov 2026 16:21:13 +0000
+Subject: [PATCH] portal: Rename app_fd, usr_fd variables to indicate that
+ they're variants
+
+Naming them `*_fd` is already quite confusing when they are not file
+descriptors, and will become more so when we want to introduce a
+variable whose value is the actual file descriptor that these HANDLE
+variants represent.
+
+Helps: CVE-2026-133845
+Helps: https://github.com/flatpak/flatpak/security/advisories/GHSA-5jrj-948r-2wx6
+Signed-off-by: Simon McVittie <smcv@collabora.com>
+
+Backport of commit 9e76e28322f2404536d3a969c1afa6dbe9e5e59c.
+
+Downstream adaptations:
+* Adjust context for the renamed declarations in handle_spawn(): the
+  downstream declaration block does not have upstream's preceding
+  FlatpakInstance local variable.
+* Adjust hunk offsets to match the downstream source layout.
+---
+ portal/flatpak-portal.c | 18 +++++++++---------
+ 1 file changed, 9 insertions(+), 9 deletions(-)
+
+diff --git a/portal/flatpak-portal.c b/portal/flatpak-portal.c
+index f9f0abf..4120161 100644
+--- a/portal/flatpak-portal.c
++++ b/portal/flatpak-portal.c
+@@ -669,8 +669,8 @@ handle_spawn (PortalFlatpak         *object,
+   g_auto(GStrv) sandbox_expose_ro = NULL;
+   g_autoptr(GVariant) sandbox_expose_fd = NULL;
+   g_autoptr(GVariant) sandbox_expose_fd_ro = NULL;
+-  g_autoptr(GVariant) app_fd = NULL;
+-  g_autoptr(GVariant) usr_fd = NULL;
++  g_autoptr(GVariant) app_fd_variant = NULL;
++  g_autoptr(GVariant) usr_fd_variant = NULL;
+   g_autoptr(GOutputStream) instance_id_out_stream = NULL;
+   guint sandbox_flags = 0;
+   gboolean sandboxed;
+@@ -788,8 +788,8 @@ handle_spawn (PortalFlatpak         *object,
+   sandbox_expose_fd = g_variant_lookup_value (arg_options, "sandbox-expose-fd", G_VARIANT_TYPE ("ah"));
+   sandbox_expose_fd_ro = g_variant_lookup_value (arg_options, "sandbox-expose-fd-ro", G_VARIANT_TYPE ("ah"));
+   g_variant_lookup (arg_options, "unset-env", "^as", &unset_env);
+-  app_fd = g_variant_lookup_value (arg_options, "app-fd", G_VARIANT_TYPE_HANDLE);
+-  usr_fd = g_variant_lookup_value (arg_options, "usr-fd", G_VARIANT_TYPE_HANDLE);
++  app_fd_variant = g_variant_lookup_value (arg_options, "app-fd", G_VARIANT_TYPE_HANDLE);
++  usr_fd_variant = g_variant_lookup_value (arg_options, "usr-fd", G_VARIANT_TYPE_HANDLE);
+ 
+   if ((sandbox_flags & ~FLATPAK_SPAWN_SANDBOX_FLAGS_ALL) != 0)
+     {
+@@ -1271,7 +1271,7 @@ handle_spawn (PortalFlatpak         *object,
+ 
+   empty_app = (arg_flags & FLATPAK_SPAWN_FLAGS_EMPTY_APP) != 0;
+ 
+-  if (empty_app && app_fd != NULL)
++  if (empty_app && app_fd_variant != NULL)
+     {
+       g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR,
+                                              G_DBUS_ERROR_INVALID_ARGS,
+@@ -1279,10 +1279,10 @@ handle_spawn (PortalFlatpak         *object,
+       return G_DBUS_METHOD_INVOCATION_HANDLED;
+     }
+ 
+-  if (app_fd != NULL)
++  if (app_fd_variant != NULL)
+     {
+       int remapped_fd;
+-      gint32 handle = g_variant_get_handle (app_fd);
++      gint32 handle = g_variant_get_handle (app_fd_variant);
+ 
+       if (handle >= fds_len || handle < 0)
+         {
+@@ -1305,10 +1305,10 @@ handle_spawn (PortalFlatpak         *object,
+       g_ptr_array_add (flatpak_argv, g_strdup ("--app-path="));
+     }
+ 
+-  if (usr_fd != NULL)
++  if (usr_fd_variant != NULL)
+     {
+       int remapped_fd;
+-      gint32 handle = g_variant_get_handle (usr_fd);
++      gint32 handle = g_variant_get_handle (usr_fd_variant);
+ 
+       if (handle >= fds_len || handle < 0)
+         {
