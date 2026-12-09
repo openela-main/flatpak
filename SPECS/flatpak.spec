@@ -3,7 +3,7 @@
 
 Name:           flatpak
 Version:        1.12.9
-Release:        10%{?dist}
+Release:        12%{?dist}
 Summary:        Application deployment framework for desktop apps
 
 License:        LGPLv2+
@@ -115,6 +115,32 @@ Patch155:       ref-utils-make-remote-name-validation-public-and-take-an-error.p
 Patch156:       system-helper-validate-each-remote-name-and-architecture-argument.patch
 Patch157:       tests-add-some-unit-tests-for-ref-utils-name-component-validation.patch
 
+# CVE-2026-133842
+# https://github.com/flatpak/flatpak/commit/2800bdb259dce5ebcab18344516b25d799bdb288
+# https://github.com/flatpak/flatpak/commit/a4d4f28630a76f748e023d2522845d8b21967e58
+# https://github.com/flatpak/flatpak/commit/2bf787c496c8ea0349cee668c90fd52824157a01
+# https://github.com/flatpak/flatpak/commit/b9ec9cab240ffdfd8768dc1dd6272d40719ecdcd
+# https://github.com/flatpak/flatpak/commit/a2118ccbdf058e19568857e0a697eb3b8106ba24
+# https://github.com/flatpak/flatpak/commit/8338a419f55da5c60a135d5e6eb73f8b1c4cab2f
+Patch158:       utils-fail-closed-if-canonicalizing-permissions-can-t-open-directory.patch
+Patch159:       utils-fail-closed-when-canonicalizing-permissions-if-readdir-fails.patch
+Patch160:       tests-add-test-extra-data-sh-to-test-extra-data-installation.patch
+Patch161:       tests-add-test-for-noruntime-extra-data-app.patch
+Patch162:       tests-test-deeply-nested-files-in-apply_extra-output.patch
+Patch163:       tests-assert-that-extra-data-can-t-normally-contain-setuid-setgid-files.patch
+
+# CVE-2026-133845
+# https://github.com/flatpak/flatpak/commit/1662f06cca43744d10ea4860e1fc48f190249f67
+# https://github.com/flatpak/flatpak/commit/8d09f9305f08c88a9745bf5487db2c9d97208f4c
+# https://github.com/flatpak/flatpak/commit/8054fe2d2cc70595a02e8c71010b306ef6a0c1e8
+# https://github.com/flatpak/flatpak/commit/cfc8c1066a4e40d28e43af6d93c318cc6ec316b2
+# https://github.com/flatpak/flatpak/commit/852211056d77e59de281863b81721ffd8f992172
+Patch164:       portal-exit-the-child-process-if-mapping-fds-fails.patch
+Patch165:       portal-rename-app_fd-usr_fd-variables-to-indicate-that-they-re-variants.patch
+Patch166:       common-add-an-object-tracking-unique-fds-in-a-d-bus-message.patch
+Patch167:       portal-use-flatpakuniquefdlist-to-prevent-multiple-uses-of-one-fd.patch
+Patch168:       tests-assert-we-get-an-error-when-mapping-1-handle-to-the-same-fd.patch
+
 BuildRequires:  pkgconfig(appstream-glib)
 BuildRequires:  pkgconfig(dconf)
 BuildRequires:  pkgconfig(fuse)
@@ -137,6 +163,7 @@ BuildRequires:  bubblewrap >= %{bubblewrap_version}
 BuildRequires:  docbook-dtds
 BuildRequires:  docbook-style-xsl
 BuildRequires:  gettext
+BuildRequires:  glibc-static
 BuildRequires:  libassuan-devel
 BuildRequires:  libcap-devel
 BuildRequires:  python3-devel
@@ -374,6 +401,14 @@ fi
 
 
 %changelog
+* Thu Dec 03 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 1.12.9-12
+- CVE-2026-133845 sandbox escape via fd conflict in flatpak-portal Spawn()
+  Resolves: RHEL-317299
+
+* Fri Nov 27 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 1.12.9-11
+- CVE-2026-133842 flatpak-system-helper extra-data privilege escalation if canonicalizing permissions fails with EMFILE
+  Resolves: RHEL-317284
+
 * Tue Nov 03 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 1.12.9-10
 - CVE-2026-92162 Local privilege escalation via crafted architecture name
   Resolves: RHEL-299531
