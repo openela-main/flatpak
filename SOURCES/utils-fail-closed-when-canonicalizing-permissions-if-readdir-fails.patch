@@ -1,0 +1,44 @@
+From a21a102e10d63da3251421b17a60b977e6c4b5c8 Mon Sep 17 00:00:00 2001
+From: Simon McVittie <smcv@collabora.com>
+Date: Mon, 16 Nov 2026 18:45:00 +0000
+Subject: [PATCH] utils: Fail closed when canonicalizing permissions if
+ readdir() fails
+
+This is hardening: I'm not aware of a way for an attacker to make this
+happen intentionally. But, if it can happen, the it would be another
+way for an attacker to cause `chmod()` on a potentially setuid file
+to be skipped.
+
+Helps: CVE-2026-133842
+Helps: https://github.com/flatpak/flatpak/security/advisories/GHSA-p4mw-6jfq-r82r
+Signed-off-by: Simon McVittie <smcv@collabora.com>
+---
+ common/flatpak-utils.c | 15 +++++++++++++--
+ 1 file changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/common/flatpak-utils.c b/common/flatpak-utils.c
+index 8a66e733..87536a67 100644
+--- a/common/flatpak-utils.c
++++ b/common/flatpak-utils.c
+@@ -1377,8 +1377,19 @@ _flatpak_canonicalize_permissions (int         parent_dfd,
+             {
+               struct dirent *dent;
+ 
+-              if (!glnx_dirfd_iterator_next_dent (&dfd_iter, &dent, NULL, NULL) || dent == NULL)
+-                break;
++              if (!glnx_dirfd_iterator_next_dent (&dfd_iter, &dent, NULL, error))
++                {
++                  /* Can't continue iteration, fail closed */
++                  error = NULL;
++                  res = FALSE;
++                  break;
++                }
++
++              if (dent == NULL)
++                {
++                  /* End of iteration, not an error */
++                  break;
++                }
+ 
+               if (!_flatpak_canonicalize_permissions (dfd_iter.fd, dent->d_name, FALSE, uid, gid, error))
+                 {

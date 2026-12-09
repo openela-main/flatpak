@@ -13,7 +13,7 @@
 
 Name:           flatpak
 Version:        1.18.0
-Release:        2%{?dist}.5
+Release:        2%{?dist}.7
 Summary:        Application deployment framework for desktop apps
 
 License:        LGPL-2.1-or-later
@@ -95,6 +95,28 @@ Patch26:        ref-utils-make-remote-name-validation-public-and-take-an-error.p
 Patch27:        system-helper-validate-each-remote-name-and-architecture-argument.patch
 Patch28:        tests-add-some-unit-tests-for-ref-utils-name-component-validation.patch
 
+# CVE-2026-133842
+# https://github.com/flatpak/flatpak/commit/d087606b9a041f3b0debe44a9b9c3beab28b6e6c
+# https://github.com/flatpak/flatpak/commit/a21a102e10d63da3251421b17a60b977e6c4b5c8
+# https://github.com/flatpak/flatpak/commit/2988601140bf8484cf256b66c48b254466a81107
+# https://github.com/flatpak/flatpak/commit/ab4a20d543109684de44a75df13ada9b1d69e149
+Patch29:        utils-fail-closed-if-canonicalizing-permissions-can-t-open-directory.patch
+Patch30:        utils-fail-closed-when-canonicalizing-permissions-if-readdir-fails.patch
+Patch31:        tests-test-deeply-nested-files-in-apply_extra-output.patch
+Patch32:        tests-assert-that-extra-data-can-t-normally-contain-setuid-setgid-files.patch
+
+# CVE-2026-133845
+# https://github.com/flatpak/flatpak/commit/f107d8a1a4f12cd870c7ca234f8427af0da8f19c
+# https://github.com/flatpak/flatpak/commit/07b007ed5c3c56977260d7ed0ccea1c1f1ad4e97
+# https://github.com/flatpak/flatpak/commit/b1b596e3ad54dc48820b1cfd74795b592012b2e2
+# https://github.com/flatpak/flatpak/commit/a7b55f848de59d5e8420d499568214249245331b
+# https://github.com/flatpak/flatpak/commit/266c6aa2c25328882020f066c3372887a0bd5ba5
+Patch33:        portal-exit-the-child-process-if-mapping-fds-fails.patch
+Patch34:        portal-rename-app_fd-usr_fd-variables-to-indicate-that-they-re-variants.patch
+Patch35:        common-add-an-object-tracking-unique-fds-in-a-d-bus-message.patch
+Patch36:        portal-use-flatpakuniquefdlist-to-prevent-multiple-uses-of-one-fd.patch
+Patch37:        tests-assert-we-get-an-error-when-mapping-1-handle-to-the-same-fd.patch
+
 # ostree not on i686 for RHEL 10
 # https://github.com/containers/composefs/pull/229#issuecomment-1838735764
 %if 0%{?rhel} >= 10
@@ -129,6 +151,7 @@ BuildRequires:  bubblewrap >= %{bubblewrap_version}
 BuildRequires:  docbook-dtds
 BuildRequires:  docbook-style-xsl
 BuildRequires:  gettext-devel
+BuildRequires:  glibc-static
 BuildRequires:  gtk-doc
 BuildRequires:  libcap-devel
 BuildRequires:  meson
@@ -369,6 +392,14 @@ fi
 
 
 %changelog
+* Thu Dec 03 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 1.18.0-2.7
+- CVE-2026-133845 sandbox escape via fd conflict in flatpak-portal Spawn()
+  Resolves: RHEL-317296
+
+* Fri Nov 27 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 1.18.0-2.6
+- CVE-2026-133842 flatpak-system-helper extra-data privilege escalation if canonicalizing permissions fails with EMFILE
+  Resolves: RHEL-317283
+
 * Tue Nov 03 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 1.18.0-2.5
 - CVE-2026-92162 Local privilege escalation via crafted architecture name
   Resolves: RHEL-299534
